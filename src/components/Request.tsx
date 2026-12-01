@@ -7,16 +7,39 @@ import Reveal from "./Reveal";
 const RECIPIENT_EMAIL = "aigul.nurpeisova@narxoz.kz";
 const FORMSUBMIT_URL = `https://formsubmit.co/ajax/${RECIPIENT_EMAIL}`;
 
-type FormState = { name: string; org: string; email: string; task: string };
+type FormState = { name: string; org: string; phone: string; task: string };
 type Errors = Partial<Record<keyof FormState, string>>;
 
-const EMPTY: FormState = { name: "", org: "", email: "", task: "" };
+const EMPTY: FormState = { name: "", org: "", phone: "", task: "" };
+
+// Телефон храним как 10 цифр после +7 и показываем по маске +7 (777) 894 34 21.
+const PHONE_MASK = "+7 (___) ___ __ __";
+
+const formatPhone = (d: string) => {
+  if (!d) return "";
+  let s = `+7 (${d.slice(0, 3)}`;
+  if (d.length > 3) s += `) ${d.slice(3, 6)}`;
+  if (d.length > 6) s += ` ${d.slice(6, 8)}`;
+  if (d.length > 8) s += ` ${d.slice(8, 10)}`;
+  return s;
+};
+
+// Разбирает то, что ввёл или вставил пользователь, в 10 цифр номера.
+const parsePhone = (raw: string, prev: string) => {
+  let d = raw.replace(/\D/g, "");
+  if (raw.trim().startsWith("+7")) d = d.slice(1);
+  else if (d.length === 11 && /^[78]/.test(d)) d = d.slice(1);
+  d = d.slice(0, 10);
+  // Backspace по скобке/пробелу: цифры не изменились, а текст стал короче — стираем последнюю цифру.
+  if (d === prev && raw.length < formatPhone(prev).length) d = d.slice(0, -1);
+  return d;
+};
 
 const validate = (v: FormState): Errors => {
   const e: Errors = {};
   if (v.name.trim().length < 2) e.name = "Укажите имя";
   if (v.org.trim().length < 2) e.org = "Укажите организацию";
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v.email.trim())) e.email = "Проверьте e-mail";
+  if (v.phone.length !== 10) e.phone = "Введите номер полностью";
   if (v.task.trim().length < 10) e.task = "Опишите задачу хотя бы в паре предложений";
   return e;
 };
@@ -52,6 +75,12 @@ const Request = () => {
       if (errors[key]) setErrors((e) => ({ ...e, [key]: undefined }));
     };
 
+  const onPhoneChange = (ev: ChangeEvent<HTMLInputElement>) => {
+    const raw = ev.target.value;
+    setValues((v) => ({ ...v, phone: parsePhone(raw, v.phone) }));
+    if (errors.phone) setErrors((e) => ({ ...e, phone: undefined }));
+  };
+
   const onSubmit = async (ev: FormEvent<HTMLFormElement>) => {
     ev.preventDefault();
     if (sending) return;
@@ -68,9 +97,9 @@ const Request = () => {
         body: JSON.stringify({
           "Имя": values.name.trim(),
           "Организация": values.org.trim(),
-          "Email": values.email.trim(),
+          "Телефон (WhatsApp)": formatPhone(values.phone),
+          "Написать в WhatsApp": `https://wa.me/7${values.phone}`,
           "Описание задачи": values.task.trim(),
-          _replyto: values.email.trim(),
           _subject: "Новая заявка с сайта Центра маркетинговых исследований",
           _template: "table",
           _captcha: "false",
@@ -167,16 +196,26 @@ const Request = () => {
                   />
                 </Field>
               </div>
-              <Field id="email" label="E-mail" error={errors.email}>
-                <input
-                  id="email"
-                  type="email"
-                  autoComplete="email"
-                  value={values.email}
-                  onChange={onChange("email")}
-                  className={inputClass(errors.email)}
-                  placeholder="name@company.com"
-                />
+              <Field id="phone" label="Телефон (WhatsApp)" error={errors.phone}>
+                <div className="relative">
+                  <input
+                    id="phone"
+                    type="tel"
+                    inputMode="tel"
+                    autoComplete="tel"
+                    value={formatPhone(values.phone)}
+                    onChange={onPhoneChange}
+                    className={cn(inputClass(errors.phone), "tabular-nums")}
+                  />
+                  {/* Маска поверх поля: введённая часть невидима, дальше — подсказка «___» для оставшихся цифр */}
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-0 flex items-center whitespace-pre border border-transparent px-4 tabular-nums text-tile-foreground/35"
+                  >
+                    <span className="invisible">{formatPhone(values.phone)}</span>
+                    {PHONE_MASK.slice(formatPhone(values.phone).length)}
+                  </span>
+                </div>
               </Field>
               <Field id="task" label="Описание задачи" error={errors.task}>
                 <textarea
